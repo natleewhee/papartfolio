@@ -647,3 +647,39 @@ def test_parse_income_ignores_interest_withholding_and_unsupported_currencies():
         ),
     )
     assert _parse_income(xml) == []
+
+
+# ---------- quiet when nothing changed ----------
+
+_UNCHANGED = {"status": "ok", "added": [], "updated": [], "removed": [], "income": [],
+              "pricing": {"bot_total_gain": 10.0, "ibkr_total_gain": 10.1, "mismatches": []}}
+
+
+def test_scheduled_run_is_silent_when_nothing_changed(monkeypatch):
+    monkeypatch.setattr(ibkr_flex, "reconcile_holdings", lambda: dict(_UNCHANGED))
+    monkeypatch.setattr(ibkr_flex, "set_setting", lambda k, v: None)
+    sent = []
+
+    async def _send(msg, *a, **k):
+        sent.append(msg)
+
+    monkeypatch.setattr(ibkr_flex, "send_telegram_message", _send)
+
+    asyncio.run(ibkr_flex.run_reconciliation())
+    assert sent == []
+
+    asyncio.run(ibkr_flex.run_reconciliation(notify_if_unchanged=True))  # /reconcile
+    assert len(sent) == 1 and "no changes" in sent[0]
+
+
+def test_quiet_mode_still_reports_changes_mismatches_income_and_failures(monkeypatch):
+    monkeypatch.setattr(ibkr_flex, "get_setting", lambda key, default=None: "0")
+    mismatch = dict(_UNCHANGED, pricing={"bot_total_gain": 1, "ibkr_total_gain": 2, "mismatches": [
+        {"symbol": "AAPL", "bot_price": 100, "ibkr_price": 110, "diff_pct": 9.1}]})
+    added = dict(_UNCHANGED, added=[{"symbol": "NVDA", "shares": 1, "avg_cost": 100, "currency": "USD"}])
+    income = dict(_UNCHANGED, income=[{"id": "cash:1", "date": "2026-12-01", "symbol": "MSFT",
+                                       "kind": "dividend", "amount": 5.0, "currency": "USD"}])
+    failed = {"status": "fetch_failed", "added": [], "updated": [], "removed": [], "error": "x"}
+    for result in (mismatch, added, income, failed):
+        assert _format_summary(result, quiet_if_unchanged=True)
+    assert _format_summary(dict(_UNCHANGED), quiet_if_unchanged=True) is None

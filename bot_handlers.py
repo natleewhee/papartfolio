@@ -1244,7 +1244,7 @@ async def cmd_reconcile(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     status = await update.message.reply_text("🔄 Fetching IBKR Flex report...")
     try:
-        await run_reconciliation()
+        await run_reconciliation(notify_if_unchanged=True)
     except Exception as e:
         logger.error(f"Error in /reconcile: {e}")
         await update.message.reply_text(f"❌ Error: {e}")
