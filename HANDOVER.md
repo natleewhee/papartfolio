@@ -258,6 +258,11 @@ just an idempotent `ALTER TABLE` at the top of `init_db()`.
   fire before IBKR's own batch has finished and silently re-read the
   *previous* day's snapshot — the fix for that is running at a *better*
   time, not running more often.
+- **Scheduled reconciliation is silent when nothing changed**: no message
+  unless holdings changed, new income was recorded, a price mismatch was
+  found, or the sync failed (`_format_summary(quiet_if_unchanged=True)`).
+  `/reconcile` passes `notify_if_unchanged=True`, so a manual run always
+  replies.
 - **Reconciliation refuses to wipe holdings on a suspicious empty report**:
   if IBKR's Flex report parses to zero stock positions while the bot
   currently holds something, `reconcile_holdings()` treats that as a likely

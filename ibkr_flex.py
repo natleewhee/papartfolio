@@ -401,9 +401,12 @@ def reconcile_holdings():
             "income": new_income}
 
 
-def _format_summary(result):
+def _format_summary(result, quiet_if_unchanged=False):
     """Telegram-ready summary of a reconcile_holdings() result. Returns None
-    when there's nothing worth sending (feature disabled)."""
+    when there's nothing worth sending: feature disabled, or — with
+    quiet_if_unchanged (scheduled runs) — a successful sync where holdings
+    already matched, nothing new was recorded, and prices agree with IBKR.
+    Failures are always reported."""
     status = result["status"]
     if status == "not_configured":
         return None
@@ -424,6 +427,10 @@ def _format_summary(result):
         ) + _income_summary(result.get("income"))
 
     added, updated, removed = result["added"], result["updated"], result["removed"]
+    pricing = result.get("pricing")
+    unchanged = not added and not updated and not removed and not result.get("income")
+    if quiet_if_unchanged and unchanged and not (pricing and pricing["mismatches"]):
+        return None
     if not added and not updated and not removed:
         sync_summary = "✅ *IBKR Reconciliation*\n\nHoldings already match IBKR — no changes."
     else:
@@ -442,7 +449,6 @@ def _format_summary(result):
 
     sync_summary += _income_summary(result.get("income"))
 
-    pricing = result.get("pricing")
     if not pricing:
         return sync_summary
 
@@ -486,16 +492,17 @@ def get_last_reconciled_at():
     return get_setting(LAST_RECONCILED_SETTING_KEY)
 
 
-async def run_reconciliation():
+async def run_reconciliation(notify_if_unchanged=False):
     """Scheduled entry point: reconcile against IBKR and notify the outcome.
-    Silent no-op if the feature isn't configured. Also used directly by
-    /reconcile for on-demand testing — same code path, same summary."""
+    Silent no-op if the feature isn't configured, and — unless
+    notify_if_unchanged — when nothing changed. /reconcile passes True so a
+    manual run always gets a reply."""
     try:
         result = await asyncio.to_thread(reconcile_holdings)
         if result["status"] == "ok":
             now = datetime.now(pytz.timezone(TIMEZONE)).strftime("%d %b %Y, %H:%M") + " SGT"
             set_setting(LAST_RECONCILED_SETTING_KEY, now)
-        summary = _format_summary(result)
+        summary = _format_summary(result, quiet_if_unchanged=not notify_if_unchanged)
         if summary:
             await send_telegram_message(summary)
         logger.info(
